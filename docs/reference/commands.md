@@ -102,7 +102,15 @@ Use this command for new installs and for recreating a sandbox after changes to 
 $ nemoclaw onboard
 ```
 
-The first run prompts for your NVIDIA API key and saves it to `~/.nemoclaw/credentials.json`.
+The wizard prompts you to select an inference provider:
+- NVIDIA Build (build.nvidia.com)
+- Google Gemini
+- NVIDIA Cloud Partner (NCP)
+- Self-hosted NIM
+- Local vLLM
+- Local Ollama
+
+It then prompts for the appropriate API key (NVIDIA or Google) and saves it to `~/.nemoclaw/credentials.json`.
 
 ### `nemoclaw list`
 

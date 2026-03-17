@@ -8,6 +8,7 @@ import {
   saveOnboardConfig,
   type EndpointType,
   type NemoClawOnboardConfig,
+  type ProviderMetadata,
 } from "../onboard/config.js";
 import { promptInput, promptConfirm, promptSelect } from "../onboard/prompt.js";
 import { validateApiKey, maskApiKey } from "../onboard/validate.js";
@@ -22,9 +23,10 @@ export interface OnboardOptions {
   pluginConfig: NemoClawConfig;
 }
 
-const ENDPOINT_TYPES: EndpointType[] = ["build", "ncp", "nim-local", "vllm", "ollama", "custom"];
+const ENDPOINT_TYPES: EndpointType[] = ["build", "ncp", "nim-local", "vllm", "ollama", "gemini", "custom"];
 
 const BUILD_ENDPOINT_URL = "https://integrate.api.nvidia.com/v1";
+const GEMINI_ENDPOINT_URL = "https://generativelanguage.googleapis.com/v1beta/openai/";
 const HOST_GATEWAY_URL = "http://host.openshell.internal";
 
 const DEFAULT_MODELS = [
@@ -34,12 +36,76 @@ const DEFAULT_MODELS = [
   { id: "nvidia/nemotron-3-nano-30b-a3b", label: "Nemotron 3 Nano 30B" },
 ];
 
+const GEMINI_MODELS = [
+  { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro" },
+  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash" },
+  { id: "gemini-3.1-pro-preview", label: "Gemini 3.1 Pro (preview)" },
+  { id: "gemini-3.1-flash-preview", label: "Gemini 3.1 Flash (preview)" },
+];
+
+function resolveProviderMetadata(endpointType: EndpointType): ProviderMetadata {
+  switch (endpointType) {
+    case "build":
+      return {
+        family: "nvidia",
+        providerName: "nvidia-nim",
+        providerType: "openai",
+        credentialEnv: "NVIDIA_API_KEY",
+        configKeys: { OPENAI_BASE_URL: BUILD_ENDPOINT_URL },
+      };
+    case "ncp":
+      return {
+        family: "nvidia",
+        providerName: "nvidia-ncp",
+        providerType: "openai",
+        credentialEnv: "NVIDIA_API_KEY",
+      };
+    case "nim-local":
+      return {
+        family: "openai-compatible",
+        providerName: "nim-local",
+        providerType: "openai",
+        credentialEnv: "NIM_API_KEY",
+      };
+    case "vllm":
+      return {
+        family: "openai-compatible",
+        providerName: "vllm-local",
+        providerType: "openai",
+        credentialEnv: "OPENAI_API_KEY",
+        credentialDefault: "dummy",
+      };
+    case "ollama":
+      return {
+        family: "openai-compatible",
+        providerName: "ollama-local",
+        providerType: "openai",
+        credentialEnv: "OPENAI_API_KEY",
+        credentialDefault: "ollama",
+      };
+    case "gemini":
+      return {
+        family: "gemini",
+        providerName: "gemini",
+        providerType: "openai",
+        credentialEnv: "GOOGLE_API_KEY",
+        configKeys: { OPENAI_BASE_URL: GEMINI_ENDPOINT_URL },
+      };
+    case "custom":
+      return {
+        family: "custom",
+        providerName: "custom",
+        providerType: "openai",
+        credentialEnv: "OPENAI_API_KEY",
+      };
+  }
+}
+
 function resolveProfile(endpointType: EndpointType): string {
   switch (endpointType) {
     case "build":
       return "default";
     case "ncp":
-    case "custom":
       return "ncp";
     case "nim-local":
       return "nim-local";
@@ -47,44 +113,26 @@ function resolveProfile(endpointType: EndpointType): string {
       return "vllm";
     case "ollama":
       return "ollama";
+    case "gemini":
+      return "gemini";
+    case "custom":
+      return "custom";
   }
 }
 
 function resolveProviderName(endpointType: EndpointType): string {
-  switch (endpointType) {
-    case "build":
-      return "nvidia-nim";
-    case "ncp":
-    case "custom":
-      return "nvidia-ncp";
-    case "nim-local":
-      return "nim-local";
-    case "vllm":
-      return "vllm-local";
-    case "ollama":
-      return "ollama-local";
-  }
+  return resolveProviderMetadata(endpointType).providerName;
 }
 
 function resolveCredentialEnv(endpointType: EndpointType): string {
-  switch (endpointType) {
-    case "build":
-    case "ncp":
-    case "custom":
-      return "NVIDIA_API_KEY";
-    case "nim-local":
-      return "NIM_API_KEY";
-    case "vllm":
-    case "ollama":
-      return "OPENAI_API_KEY";
-  }
+  return resolveProviderMetadata(endpointType).credentialEnv;
 }
 
 function isNonInteractive(opts: OnboardOptions): boolean {
   if (!opts.endpoint || !opts.model) return false;
   const ep = opts.endpoint as EndpointType;
   if (endpointRequiresApiKey(ep) && !opts.apiKey) return false;
-  if ((ep === "ncp" || ep === "nim-local" || ep === "custom") && !opts.endpointUrl) return false;
+  if ((ep === "ncp" || ep === "nim-local" || ep === "gemini" || ep === "custom") && !opts.endpointUrl) return false;
   if (ep === "ncp" && !opts.ncpPartner) return false;
   return true;
 }
@@ -94,19 +142,14 @@ function endpointRequiresApiKey(endpointType: EndpointType): boolean {
     endpointType === "build" ||
     endpointType === "ncp" ||
     endpointType === "nim-local" ||
+    endpointType === "gemini" ||
     endpointType === "custom"
   );
 }
 
 function defaultCredentialForEndpoint(endpointType: EndpointType): string {
-  switch (endpointType) {
-    case "vllm":
-      return "dummy";
-    case "ollama":
-      return "ollama";
-    default:
-      return "";
-  }
+  const metadata = resolveProviderMetadata(endpointType);
+  return metadata.credentialDefault ?? "";
 }
 
 function detectOllama(): { installed: boolean; running: boolean } {
@@ -140,6 +183,51 @@ function execOpenShell(args: string[]): string {
     encoding: "utf-8",
     stdio: ["pipe", "pipe", "pipe"],
   });
+}
+
+function buildProviderArgs(
+  metadata: ProviderMetadata,
+  apiKey: string,
+  endpointUrl: string,
+): string[] {
+  const args: string[] = [
+    "provider",
+    "create",
+    "--name",
+    metadata.providerName,
+    "--type",
+    metadata.providerType,
+    "--credential",
+    `${metadata.credentialEnv}=${apiKey}`,
+  ];
+
+  const configKeys = metadata.configKeys ?? { OPENAI_BASE_URL: endpointUrl };
+  for (const [key, value] of Object.entries(configKeys)) {
+    args.push("--config", `${key}=${value}`);
+  }
+
+  return args;
+}
+
+function buildProviderUpdateArgs(
+  providerName: string,
+  credentialEnv: string,
+  apiKey: string,
+  configKeys: Record<string, string>,
+): string[] {
+  const args: string[] = [
+    "provider",
+    "update",
+    providerName,
+    "--credential",
+    `${credentialEnv}=${apiKey}`,
+  ];
+
+  for (const [key, value] of Object.entries(configKeys)) {
+    args.push("--config", `${key}=${value}`);
+  }
+
+  return args;
 }
 
 export async function cliOnboard(opts: OnboardOptions): Promise<void> {
@@ -189,6 +277,11 @@ export async function cliOnboard(opts: OnboardOptions): Promise<void> {
           hint: "recommended — zero infra, free credits",
         },
         {
+          label: "Google Gemini",
+          value: "gemini",
+          hint: "Google AI models via Gemini API",
+        },
+        {
           label: "NVIDIA Cloud Partner (NCP)",
           value: "ncp",
           hint: "dedicated capacity, SLA-backed",
@@ -220,6 +313,9 @@ export async function cliOnboard(opts: OnboardOptions): Promise<void> {
     case "build":
       endpointUrl = BUILD_ENDPOINT_URL;
       break;
+    case "gemini":
+      endpointUrl = opts.endpointUrl ?? GEMINI_ENDPOINT_URL;
+      break;
     case "ncp":
       ncpPartner = opts.ncpPartner ?? (await promptInput("NCP partner name"));
       endpointUrl =
@@ -247,7 +343,8 @@ export async function cliOnboard(opts: OnboardOptions): Promise<void> {
     return;
   }
 
-  const credentialEnv = resolveCredentialEnv(endpointType);
+  const providerMetadata = resolveProviderMetadata(endpointType);
+  const credentialEnv = providerMetadata.credentialEnv;
   const requiresApiKey = endpointRequiresApiKey(endpointType);
 
   // Step 3: Credential
@@ -256,14 +353,25 @@ export async function cliOnboard(opts: OnboardOptions): Promise<void> {
     if (opts.apiKey) {
       apiKey = opts.apiKey;
     } else {
-      const envKey = process.env.NVIDIA_API_KEY;
+      const envKey = process.env[credentialEnv];
       if (envKey) {
-        logger.info(`Detected NVIDIA_API_KEY in environment (${maskApiKey(envKey)})`);
+        logger.info(`Detected ${credentialEnv} in environment (${maskApiKey(envKey)})`);
         const useEnv = nonInteractive ? true : await promptConfirm("Use this key?");
-        apiKey = useEnv ? envKey : await promptInput("Enter your NVIDIA API key");
+        if (useEnv) {
+          apiKey = envKey;
+        } else {
+          const keySource = endpointType === "gemini" 
+            ? "https://aistudio.google.com/app/apikey" 
+            : "https://build.nvidia.com/settings/api-keys";
+          logger.info(`Get an API key from: ${keySource}`);
+          apiKey = await promptInput(`Enter your ${credentialEnv}`);
+        }
       } else {
-        logger.info("Get an API key from: https://build.nvidia.com/settings/api-keys");
-        apiKey = await promptInput("Enter your NVIDIA API key");
+        const keySource = endpointType === "gemini" 
+          ? "https://aistudio.google.com/app/apikey" 
+          : "https://build.nvidia.com/settings/api-keys";
+        logger.info(`Get an API key from: ${keySource}`);
+        apiKey = await promptInput(`Enter your ${credentialEnv}`);
       }
     }
   } else {
@@ -282,9 +390,10 @@ export async function cliOnboard(opts: OnboardOptions): Promise<void> {
   // service may not be running yet during onboarding.
   const isLocalEndpoint =
     endpointType === "vllm" || endpointType === "ollama" || endpointType === "nim-local";
+  const isGemini = endpointType === "gemini";
   logger.info("");
   logger.info(`Validating ${requiresApiKey ? "credential" : "endpoint"} against ${endpointUrl}...`);
-  const validation = await validateApiKey(apiKey, endpointUrl);
+  const validation = await validateApiKey(apiKey, endpointUrl, isGemini);
 
   if (!validation.valid) {
     if (isLocalEndpoint) {
@@ -293,7 +402,10 @@ export async function cliOnboard(opts: OnboardOptions): Promise<void> {
       );
     } else {
       logger.error(`API key validation failed: ${validation.error ?? "unknown error"}`);
-      logger.info("Check your key at https://build.nvidia.com/settings/api-keys");
+      const keySource = endpointType === "gemini" 
+        ? "https://aistudio.google.com/app/apikey" 
+        : "https://build.nvidia.com/settings/api-keys";
+      logger.info(`Check your key at ${keySource}`);
       return;
     }
   } else {
@@ -307,12 +419,19 @@ export async function cliOnboard(opts: OnboardOptions): Promise<void> {
   if (opts.model) {
     model = opts.model;
   } else {
-    // Build model options: prefer Nemotron models from the endpoint, fall back to defaults
-    const nemotronModels = validation.models.filter((m) => m.includes("nemotron"));
-    const modelOptions =
-      nemotronModels.length > 0
+    let modelOptions: { label: string; value: string }[];
+    
+    if (endpointType === "gemini") {
+      const geminiModels = validation.models.filter((m) => m.includes("gemini"));
+      modelOptions = geminiModels.length > 0
+        ? geminiModels.map((id) => ({ label: id, value: id }))
+        : GEMINI_MODELS.map((m) => ({ label: `${m.label} (${m.id})`, value: m.id }));
+    } else {
+      const nemotronModels = validation.models.filter((m) => m.includes("nemotron"));
+      modelOptions = nemotronModels.length > 0
         ? nemotronModels.map((id) => ({ label: id, value: id }))
         : DEFAULT_MODELS.map((m) => ({ label: `${m.label} (${m.id})`, value: m.id }));
+    }
 
     model = await promptSelect("Select your primary model:", modelOptions);
   }
@@ -350,34 +469,16 @@ export async function cliOnboard(opts: OnboardOptions): Promise<void> {
   logger.info("Applying configuration...");
 
   // 7a: Create/update provider
+  const configKeys = providerMetadata.configKeys ?? { OPENAI_BASE_URL: endpointUrl };
   try {
-    execOpenShell([
-      "provider",
-      "create",
-      "--name",
-      providerName,
-      "--type",
-      "openai",
-      "--credential",
-      `${credentialEnv}=${apiKey}`,
-      "--config",
-      `OPENAI_BASE_URL=${endpointUrl}`,
-    ]);
+    execOpenShell(buildProviderArgs(providerMetadata, apiKey, endpointUrl));
     logger.info(`Created provider: ${providerName}`);
   } catch (err) {
     const stderr =
       err instanceof Error && "stderr" in err ? String((err as { stderr: unknown }).stderr) : "";
     if (stderr.includes("AlreadyExists") || stderr.includes("already exists")) {
       try {
-        execOpenShell([
-          "provider",
-          "update",
-          providerName,
-          "--credential",
-          `${credentialEnv}=${apiKey}`,
-          "--config",
-          `OPENAI_BASE_URL=${endpointUrl}`,
-        ]);
+        execOpenShell(buildProviderUpdateArgs(providerName, credentialEnv, apiKey, configKeys));
         logger.info(`Updated provider: ${providerName}`);
       } catch (updateErr) {
         const updateStderr =
@@ -412,6 +513,7 @@ export async function cliOnboard(opts: OnboardOptions): Promise<void> {
     model,
     profile,
     credentialEnv,
+    providerMetadata,
     onboardedAt: new Date().toISOString(),
   });
 

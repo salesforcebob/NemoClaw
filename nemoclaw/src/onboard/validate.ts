@@ -10,16 +10,26 @@ export interface ValidationResult {
 export async function validateApiKey(
   apiKey: string,
   endpointUrl: string,
+  isGemini = false,
 ): Promise<ValidationResult> {
-  const url = `${endpointUrl.replace(/\/+$/, "")}/models`;
+  const baseUrl = endpointUrl.replace(/\/+$/, "");
+  const url = isGemini 
+    ? `${baseUrl.replace(/\/openai\/?$/, "")}/models?key=${apiKey}`
+    : `${baseUrl}/models`;
+  
   const controller = new AbortController();
   const timeout = setTimeout(() => {
     controller.abort();
   }, 10_000);
 
   try {
+    const headers: Record<string, string> = {};
+    if (!isGemini) {
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
+
     const response = await fetch(url, {
-      headers: { Authorization: `Bearer ${apiKey}` },
+      headers,
       signal: controller.signal,
     });
 
@@ -32,8 +42,18 @@ export async function validateApiKey(
       };
     }
 
-    const json = (await response.json()) as { data?: { id: string }[] };
-    const models = (json.data ?? []).map((m) => m.id);
+    const json = (await response.json()) as { data?: { id: string }[]; models?: { name: string }[] };
+    let models: string[];
+    
+    if (isGemini && json.models) {
+      models = json.models
+        .map((m) => m.name)
+        .filter((name) => name.startsWith("models/"))
+        .map((name) => name.replace("models/", ""));
+    } else {
+      models = (json.data ?? []).map((m) => m.id);
+    }
+    
     return { valid: true, models, error: null };
   } catch (err) {
     const message =

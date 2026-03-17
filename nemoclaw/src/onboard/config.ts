@@ -6,7 +6,18 @@ import { join } from "node:path";
 
 const CONFIG_DIR = join(process.env.HOME ?? "/tmp", ".nemoclaw");
 
-export type EndpointType = "build" | "ncp" | "nim-local" | "vllm" | "ollama" | "custom";
+export type EndpointType = "build" | "ncp" | "nim-local" | "vllm" | "ollama" | "gemini" | "custom";
+
+export type ProviderFamily = "nvidia" | "openai-compatible" | "gemini" | "custom";
+
+export interface ProviderMetadata {
+  family: ProviderFamily;
+  providerName: string;
+  providerType: string;
+  credentialEnv: string;
+  credentialDefault?: string;
+  configKeys?: Record<string, string>;
+}
 
 export interface NemoClawOnboardConfig {
   endpointType: EndpointType;
@@ -16,6 +27,7 @@ export interface NemoClawOnboardConfig {
   profile: string;
   credentialEnv: string;
   onboardedAt: string;
+  providerMetadata?: ProviderMetadata;
 }
 
 let configDirCreated = false;

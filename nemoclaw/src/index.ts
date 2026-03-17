@@ -244,6 +244,51 @@ export default function register(api: OpenClawPluginApi): void {
     ],
   });
 
+  // 4. Register Google Gemini provider
+  api.registerProvider({
+    id: "gemini",
+    label: "Google Gemini",
+    docsPath: "https://ai.google.dev/gemini-api/docs",
+    aliases: ["google"],
+    envVars: ["GOOGLE_API_KEY"],
+    models: {
+      chat: [
+        {
+          id: "gemini-2.5-pro",
+          label: "Gemini 2.5 Pro",
+          contextWindow: 1048576,
+          maxOutput: 8192,
+        },
+        {
+          id: "gemini-2.5-flash",
+          label: "Gemini 2.5 Flash",
+          contextWindow: 1048576,
+          maxOutput: 8192,
+        },
+        {
+          id: "gemini-3.1-pro-preview",
+          label: "Gemini 3.1 Pro (preview)",
+          contextWindow: 2097152,
+          maxOutput: 8192,
+        },
+        {
+          id: "gemini-3.1-flash-preview",
+          label: "Gemini 3.1 Flash (preview)",
+          contextWindow: 1048576,
+          maxOutput: 8192,
+        },
+      ],
+    },
+    auth: [
+      {
+        type: "bearer",
+        envVar: "GOOGLE_API_KEY",
+        headerName: "Authorization",
+        label: "Google API Key (GOOGLE_API_KEY)",
+      },
+    ],
+  });
+
   const bannerEndpoint = onboardCfg?.endpointType ?? "build.nvidia.com";
   const bannerModel = onboardCfg?.model ?? "nvidia/nemotron-3-super-120b-a12b";
 
