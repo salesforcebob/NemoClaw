@@ -12,7 +12,7 @@
 set -euo pipefail
 
 NEMOCLAW_CMD=("$@")
-CHAT_UI_URL="${CHAT_UI_URL:-http://127.0.0.1:18789}"
+CHAT_UI_URL="${CHAT_UI_URL:-http://localhost:18789}"
 PUBLIC_PORT=18789
 
 fix_openclaw_config() {
@@ -32,13 +32,18 @@ if os.path.exists(config_path):
 
 cfg.setdefault('agents', {}).setdefault('defaults', {}).setdefault('model', {})['primary'] = 'nvidia/nemotron-3-super-120b-a12b'
 
-chat_ui_url = os.environ.get('CHAT_UI_URL', 'http://127.0.0.1:18789')
+chat_ui_url = os.environ.get('CHAT_UI_URL', 'http://localhost:18789')
 parsed = urlparse(chat_ui_url)
-chat_origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else 'http://127.0.0.1:18789'
-local_origin = f'http://127.0.0.1:{os.environ.get("PUBLIC_PORT", "18789")}'
-origins = [local_origin]
-if chat_origin not in origins:
-    origins.append(chat_origin)
+public_port = os.environ.get("PUBLIC_PORT", "18789")
+chat_origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else f'http://localhost:{public_port}'
+loopback_origins = [
+    f'http://127.0.0.1:{public_port}',
+    f'http://localhost:{public_port}',
+]
+origins = []
+for origin in loopback_origins + [chat_origin]:
+    if origin and origin not in origins:
+        origins.append(origin)
 
 gateway = cfg.setdefault('gateway', {})
 gateway['mode'] = 'local'
